@@ -945,6 +945,9 @@
           for (let key in perf) {
             if (!key.startsWith('page_') && !key.startsWith('interval_')) continue;
             const d = perf[key] || {};
+            // Altdaten: frueher schrieben Intervall-Tests auch page_*-Eintraege.
+            // Die zaehlen nicht - nur direkt geuebte Seiten.
+            if (key.startsWith('page_') && d.fromInterval) continue;
             tests[key] = { score: d.score, total: d.total, percent: d.percent };
           }
           studentsInClass.push({

@@ -2645,67 +2645,14 @@
       // Prüfe ob es ein Intervall-Test ist
       const isIntervalTest = window.currentPerformanceKey.startsWith('interval_');
       
+      // Intervall-Tests zaehlen bewusst NICHT als Seitenscore:
+      // ein einziger guter Lauf ueber viele Seiten wuerde sonst ueberall
+      // gute page_*-Werte schreiben. Nur direkt geuebte Seiten zaehlen.
       if (isIntervalTest) {
-        // Bei Intervall: Berechne Performance pro Seite
-        console.log("Intervall-Test erkannt, berechne Performance pro Seite...");
-        
-        // Gruppiere Antworten nach Seite
-        const pageStats = {};
-        
-        answers.forEach(answer => {
-          // Finde die Vokabel um die Seite zu bekommen
-          const vocab = quizVocabs.find(v => v.German === answer.question);
-          if (vocab) {
-            const page = parseInt(vocab.Page);
-            if (!pageStats[page]) {
-              pageStats[page] = { correct: 0, total: 0 };
-            }
-            pageStats[page].total++;
-            if (answer.isCorrect) {
-              pageStats[page].correct++;
-            }
-          }
-        });
-        
-        // Speichere jede Seite einzeln (nur wenn mindestens 5 Vokabeln getestet wurden)
-        for (let page in pageStats) {
-          const stats = pageStats[page];
-          
-          // Nur speichern wenn mindestens 5 Vokabeln von dieser Seite getestet wurden
-          if (stats.total < 5) {
-            console.log(`Seite ${page}: Zu wenig Vokabeln getestet (${stats.total}), überspringe Speicherung`);
-            continue;
-          }
-          
-          const pagePercent = Math.round((stats.correct / stats.total) * 100);
-          const pageKey = 'page_' + page;
-          
-          // Prüfe ob bereits besserer Score existiert
-          const existingPagePerf = userPerformance[pageKey];
-          if (existingPagePerf && existingPagePerf.percent >= pagePercent) {
-            console.log(`Seite ${page}: Bestehender Score besser (${existingPagePerf.percent}% vs ${pagePercent}%)`);
-            continue;
-          }
-          
-          const pageData = {
-            percent: pagePercent,
-            score: stats.correct,
-            total: stats.total,
-            timestamp: new Date().toISOString(),
-            date: new Date().toLocaleDateString('de-DE'),
-            fromInterval: window.currentPerformanceKey
-          };
-          
-          console.log(`Speichere Seite ${page}:`, pageData);
-          userPerformance[pageKey] = pageData;
-          sessionPerformance[pageKey] = pageData; // Track für Session
-          await db.ref('users/' + userPath + '/performance/' + pageKey).set(pageData);
-        }
-        
-        showStatus('Performance gespeichert! Einzelne Seiten aktualisiert. 💾', 'success');
+        showStatus('Intervall-Ergebnis gespeichert. Einzelne Seiten zählen nur, wenn du sie direkt übst. 💾', 'success');
       }
-      
-      // Speichere auch den Gesamt-Intervall-Score (wie bisher)
+
+      // Der Intervall-Score selbst wird ganz normal unter interval_<von>_<bis> gespeichert
       
       // WICHTIG: sessionPerformance immer aktualisieren für Time-Logging!
       // (auch wenn Score schlechter ist als der Rekord)
