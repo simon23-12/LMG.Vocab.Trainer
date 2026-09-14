@@ -1019,32 +1019,17 @@
     return parseInt(key.replace('page_', ''), 10);
   }
 
-  function intervallGrenzen(key) {
-    const teile = key.replace('interval_', '').split('_');
-    return [parseInt(teile[0], 10), parseInt(teile[1], 10)];
-  }
-
   // Auswertung eines Seitenbereichs: JEDE Seite zaehlt gleich viel,
-  // nicht geuebte Seiten gehen als 0 % ein (Hausaufgabe nicht gemacht = 0)
+  // nicht geuebte Seiten gehen als 0 % ein (Hausaufgabe nicht gemacht = 0).
+  // Nur die einzelnen Seitentests zaehlen - selbst gewaehlte Intervall-Tests
+  // der Schueler:innen bleiben aussen vor, sonst verwaessern sie die Seitenwerte.
   function seitenAuswertung(student, von, bis) {
     const tests = student.tests || {};
     const seiten = bis - von + 1;
 
-    // Intervall-Tests des Schuelers decken jede Seite ihres Bereichs ab
-    const intervalle = [];
-    for (let key in tests) {
-      if (!key.startsWith('interval_')) continue;
-      const [a, b] = intervallGrenzen(key);
-      if (!isNaN(a) && !isNaN(b)) intervalle.push({ von: a, bis: b, daten: tests[key] });
-    }
-
     let summe = 0, geuebt = 0;
     for (let nr = von; nr <= bis; nr++) {
-      const eintraege = [];
-      if (tests['page_' + nr]) eintraege.push(tests['page_' + nr]);
-      intervalle.forEach(iv => { if (nr >= iv.von && nr <= iv.bis) eintraege.push(iv.daten); });
-
-      const wert = accuracyAusEintraegen(eintraege);
+      const wert = accuracyAusEintraegen([tests['page_' + nr]]);
       if (wert !== null) {
         summe += wert;
         geuebt++;
@@ -1054,17 +1039,16 @@
     return { wert: Math.round(summe / seiten), geuebt: geuebt, seiten: seiten };
   }
 
-  // Welche Seiten kommen in dieser Klasse ueberhaupt vor?
+  // Welche Seiten kommen in dieser Klasse ueberhaupt vor? (nur echte Seitentests)
   function seitenBereichDerKlasse() {
     let min = null, max = null;
     currentStudents.forEach(st => {
       Object.keys(st.tests || {}).forEach(key => {
-        const nummern = key.startsWith('page_') ? [seitenNummer(key)] : intervallGrenzen(key);
-        nummern.forEach(nr => {
-          if (isNaN(nr)) return;
-          if (min === null || nr < min) min = nr;
-          if (max === null || nr > max) max = nr;
-        });
+        if (!key.startsWith('page_')) return;
+        const nr = seitenNummer(key);
+        if (isNaN(nr)) return;
+        if (min === null || nr < min) min = nr;
+        if (max === null || nr > max) max = nr;
       });
     });
     return [min, max];
@@ -1220,7 +1204,8 @@
     } else {
       if (seitenModus) {
         const aktive = daten.filter(d => d.anzahl > 0).length;
-        notiz.textContent = 'Ø über ' + bereichText + ' – jede Seite zählt gleich viel, nicht geübte Seiten gehen als 0 % ein. '
+        notiz.textContent = 'Ø über ' + bereichText + ' – jede Seite zählt gleich viel, nicht geübte Seiten gehen als 0 % ein, '
+          + 'selbst gewählte Intervall-Tests zählen nicht mit. '
           + aktive + ' von ' + schueler.length + ' Schüler:innen haben mindestens eine Seite geübt · '
           + 'grün ab 80 %, gelb ab 50 %, rot darunter.';
       } else {
