@@ -2220,7 +2220,8 @@
             const normalize = (text) => {
                 return text
                     .toLowerCase()
-                    .replace(/[.,!?;:]/g, '') // Entferne Satzzeichen
+                    .replace(/[’‘`´]/g, "'")  // iPhone-Apostrophe vereinheitlichen
+                    .replace(/[.,!?;:…]/g, '') // Entferne Satzzeichen (inkl. iPhone-"…")
                     .replace(/\s+/g, ' ')     // Mehrfache Leerzeichen → einfach
                     .trim();
             };

@@ -2182,7 +2182,13 @@
     
     // Entferne Satzzeichen wie "...", ".", "!", "?" etc.
     const removePunctuation = (text) => {
-      return text.replace(/[.!?,;:…]+$/g, '').trim(); // Entferne am Ende
+      return text
+        .replace(/[’‘`´]/g, "'")      // "smarte" Apostrophe (iPhone/Android) → '
+        .replace(/[.…]+/g, '')         // Punkte überall ignorieren: "...", "…" (iPhone), "sb.", "e.g.", "Mr."
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/[!?,;:]+$/g, '')     // restliche Satzzeichen am Ende
+        .trim();
     };
     
     userNorm = removePunctuation(userNorm);
@@ -2278,7 +2284,7 @@
     
     // Erstelle auch eine Version OHNE Klammer-Inhalte für Vergleich
     // "subject (school)" → "subject"
-    const correctWithoutBrackets = correctNorm.replace(/\s*\([^)]*\)/g, '').trim();
+    const correctWithoutBrackets = correctNorm.replace(/\s*\([^)]*\)/g, '').trim().replace(/[!?,;:]+$/g, '').trim();
     
     // WICHTIG: Nutze die Version OHNE Klammern für weitere Prüfungen!
     const correctNoBrackets = correctWithoutBrackets;
@@ -2363,7 +2369,9 @@
     
     // 4. Prüfe Synonyme aus den Vokabel-Daten (vocab.synonyms)
     if (vocab.synonyms && Array.isArray(vocab.synonyms)) {
-      const vocabSynonyms = vocab.synonyms.map(s => s.toLowerCase().trim());
+      // Synonyme genauso normalisieren wie die Eingabe (Punkte, Apostrophe, Kurzformen, sb./sth.)
+      const vocabSynonyms = vocab.synonyms.map(s =>
+        expandAbbreviations(normalizeContractions(removePunctuation(s.toLowerCase().trim()))));
       
       // Prüfe direkt
       if (vocabSynonyms.includes(userNorm)) {

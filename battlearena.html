@@ -268,7 +268,9 @@
     let userNorm = userAnswer.toLowerCase().trim();
     let correctNorm = (correctAnswer || '').toLowerCase().trim();
 
-    const removePunctuation = (t) => t.replace(/[.!?,;:…]+$/g, '').trim();
+    // Punkte überall ignorieren ("...", "…", "sb.", "e.g."), iPhone-Apostrophe vereinheitlichen
+    const removePunctuation = (t) => t.replace(/[’‘`´]/g, "'").replace(/[.…]+/g, '')
+      .replace(/\s+/g, ' ').trim().replace(/[!?,;:]+$/g, '').trim();
     userNorm = removePunctuation(userNorm);
     correctNorm = removePunctuation(correctNorm);
 
@@ -310,7 +312,7 @@
     userNorm = expandAbbreviations(userNorm);
     correctNorm = expandAbbreviations(correctNorm);
 
-    const correctNoBrackets = correctNorm.replace(/\s*\([^)]*\)/g, '').trim();
+    const correctNoBrackets = correctNorm.replace(/\s*\([^)]*\)/g, '').trim().replace(/[!?,;:]+$/g, '').trim();
     const userNoBrackets = userNorm;
 
     // 1. Exakt
@@ -343,7 +345,8 @@
 
     // 4. Synonyme aus Vokabel-Daten (PRIMÄR – jedes Wort hat eigene Liste)
     if (vocab.synonyms && Array.isArray(vocab.synonyms)) {
-      const vs = vocab.synonyms.map(s => (s || '').toLowerCase().trim());
+      const vs = vocab.synonyms.map(s =>
+        expandAbbreviations(normalizeContractions(removePunctuation((s || '').toLowerCase().trim()))));
       if (vs.includes(userNorm)) return { verdict: 'correct', isSynonym: true };
       const vsClean = vs.map(s => cleanVerb(s));
       if (vsClean.includes(userVerbClean)) return { verdict: 'correct', isSynonym: true };
