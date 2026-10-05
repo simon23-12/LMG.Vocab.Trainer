@@ -2666,6 +2666,19 @@
       // (auch wenn Score schlechter ist als der Rekord)
       sessionPerformance[window.currentPerformanceKey] = perfData;
       console.log('✓ sessionPerformance aktualisiert:', window.currentPerformanceKey, perfData);
+
+      // Verlauf fuer das Lehrer-Dashboard ("Stand am Datum X"): JEDER Versuch,
+      // auch schlechtere - performance behaelt ja nur den Bestwert. Eigener Knoten
+      // history/<uid>, damit users/ nicht anwaechst. Zeit kommt vom Server
+      // (nicht rueckdatierbar). Bewusst ohne await: ein Fehler hier darf das
+      // normale Speichern nie blockieren.
+      db.ref('history/' + userPath).push({
+        key: window.currentPerformanceKey,
+        percent: perfData.percent,
+        score: perfData.score,
+        total: perfData.total,
+        ts: firebase.database.ServerValue.TIMESTAMP
+      }).catch(e => console.warn('Verlauf nicht gespeichert:', e.message));
       
       // UPDATE LIFETIME TOTAL VOCABS - wird IMMER erhöht, auch bei wiederholten Seiten
       const vocabsJustPracticed = quizVocabs.length;

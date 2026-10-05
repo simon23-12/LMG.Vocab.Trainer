@@ -90,6 +90,23 @@
       }
     },
 
+    "history": {
+      ".read": "auth.token.admin === true",
+      "$uid": {
+        ".read": "auth.token.admin === true",
+        "$entryId": {
+          ".write": "auth.uid === $uid && !data.exists() && newData.exists()",
+          ".validate": "newData.hasChildren(['key', 'percent', 'score', 'total', 'ts'])",
+          "key":     { ".validate": "newData.isString() && newData.val().length <= 40 && (newData.val().beginsWith('page_') || newData.val().beginsWith('interval_'))" },
+          "percent": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+          "score":   { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000" },
+          "total":   { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10000" },
+          "ts":      { ".validate": "newData.isNumber() && newData.val() >= now - 60000 && newData.val() <= now + 60000" },
+          "$other":  { ".validate": false }
+        }
+      }
+    },
+
     "vocabulary5":  { ".read": "auth != null", ".write": "auth.token.admin === true" },
     "vocabulary6":  { ".read": "auth != null", ".write": "auth.token.admin === true" },
     "vocabulary7":  { ".read": "auth != null", ".write": "auth.token.admin === true" },

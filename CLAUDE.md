@@ -50,6 +50,10 @@ Vokabeln "network-first" geladen werden.)
   Client-Code deployen**, sonst bricht die App für alle.
 - Ranglisten lesen `leaderboard/<klasse>/<uid>` (jeder schreibt nur den eigenen Eintrag),
   **nicht** mehr den kompletten `users`-Baum.
+- **Übungsverlauf** liegt in `history/<uid>/<pushId>` (jeder Testversuch, nur anhängen, Serverzeit),
+  getrennt von `users/`, damit das Klassenladen schlank bleibt. `performance/` hält weiterhin nur
+  den Bestwert. Das Lehrer-Dashboard rekonstruiert daraus „Stand am Datum X“ (Aufzeichnung ab 05.10.2026).
+  `delete-accounts.mjs` und `archive-users.mjs` räumen `history/` mit ab.
 - `.secrets/` und `backups/` sind gitignored und dürfen nie ins Repo.
 
 ## Token-Effizienz Regeln

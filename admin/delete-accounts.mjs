@@ -1,5 +1,5 @@
-// Loescht Accounts vollstaendig: Firebase-Auth-Eintrag, users/<uid> und den
-// Leaderboard-Eintrag der Klasse. Fuer Testaccounts, Schulwechsel, Tippfehler.
+// Loescht Accounts vollstaendig: Firebase-Auth-Eintrag, users/<uid>, den
+// Uebungsverlauf history/<uid> und den Leaderboard-Eintrag der Klasse. Fuer Testaccounts, Schulwechsel, Tippfehler.
 //
 // Aufruf: node admin/delete-accounts.mjs <login> [<login> ...] [--yes]
 // Beispiel: node admin/delete-accounts.mjs Jonas LeaH LeaS
@@ -29,6 +29,7 @@ if (!await confirm('Wirklich loeschen?')) { console.log('Abgebrochen.'); process
 
 for (const t of treffer) {
   await db.ref('users/' + t.uid).remove();
+  await db.ref('history/' + t.uid).remove();
   await db.ref(`leaderboard/${String(t.klasse).toLowerCase()}/${t.uid}`).remove();
   await auth.deleteUser(t.uid);
   console.log(`  geloescht: ${t.login}`);

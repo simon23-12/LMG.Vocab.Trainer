@@ -601,6 +601,11 @@
           <input type="number" id="chartBis" min="1" step="1" oninput="renderAccuracyChart()" style="width: 78px; font-size: 14px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--input-bg); color: var(--text-primary);">
           <span id="chartRangeHint" style="font-size: 12px; color: var(--text-tertiary);"></span>
         </span>
+        <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-secondary);">
+          <label for="chartStichtag">Stand am:</label>
+          <input type="date" id="chartStichtag" onchange="stichtagGewechselt()" style="font-size: 14px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--input-bg); color: var(--text-primary);">
+          <button type="button" id="chartStichtagReset" onclick="stichtagZuruecksetzen()" style="display: none; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-primary); cursor: pointer;">✕ heute</button>
+        </span>
       </div>
       <div class="chart-box">
         <div id="accuracyChart"></div>
@@ -948,7 +953,7 @@
             // Altdaten: frueher schrieben Intervall-Tests auch page_*-Eintraege.
             // Die zaehlen nicht - nur direkt geuebte Seiten.
             if (key.startsWith('page_') && d.fromInterval) continue;
-            tests[key] = { score: d.score, total: d.total, percent: d.percent };
+            tests[key] = { score: d.score, total: d.total, percent: d.percent, timestamp: d.timestamp };
           }
           studentsInClass.push({
             userKey: userKey,
@@ -1027,7 +1032,7 @@
   // Nur die einzelnen Seitentests zaehlen - selbst gewaehlte Intervall-Tests
   // der Schueler:innen bleiben aussen vor, sonst verwaessern sie die Seitenwerte.
   function seitenAuswertung(student, von, bis) {
-    const tests = student.tests || {};
+    const tests = sicht(student).tests || {};
     const seiten = bis - von + 1;
 
     let summe = 0, geuebt = 0;
@@ -1067,6 +1072,14 @@
     document.getElementById('chartRangeInputs').style.display = 'none';
     reihe.style.display = 'flex';
 
+    // neue Klasse = wieder heutiger Stand, Verlauf frisch nachladen
+    const stichtag = document.getElementById('chartStichtag');
+    stichtag.value = '';
+    stichtag.max = heatKey(new Date(Date.now() - new Date().getTimezoneOffset() * 60000));
+    document.getElementById('chartStichtagReset').style.display = 'none';
+    stichtagLauf++;
+    for (const uid in verlaufCache) delete verlaufCache[uid];
+
     const [min, max] = seitenBereichDerKlasse();
     const von = document.getElementById('chartVon');
     const bis = document.getElementById('chartBis');
@@ -1081,6 +1094,120 @@
       bis.value = '';
       hinweis.textContent = '(in dieser Klasse noch keine Seitentests)';
     }
+  }
+
+  // ===== Stand an einem Stichtag =====
+  // performance/<seite> haelt nur den BESTEN Versuch (+ dessen Datum). Fuer
+  // "Stand am Tag X" kommt deshalb history/<uid> dazu: jeder einzelne Versuch,
+  // aufgezeichnet ab VERLAUF_SEIT. Pro Seite zaehlt der beste Versuch bis Ende
+  // des Stichtags (bei Gleichstand der spaetere - wie beim Speichern), also genau
+  // das, was performance an dem Tag gezeigt haette. Der heutige Bestwert geht mit
+  // ein, wenn er selbst schon vor dem Stichtag entstand.
+  const VERLAUF_SEIT = '2026-10-05';
+  const verlaufCache = {};   // uid -> Liste der Versuche aus history/<uid>
+  let stichtagLauf = 0;      // verwirft Ladevorgaenge einer ueberholten Auswahl
+
+  function stichtagEnde() {
+    const wert = document.getElementById('chartStichtag').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(wert)) return null;
+    const [y, m, d] = wert.split('-').map(Number);
+    return new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+  }
+
+  function stichtagText() {
+    const [y, m, d] = document.getElementById('chartStichtag').value.split('-');
+    return d + '.' + m + '.' + y;
+  }
+
+  // Zeitpunkt eines Eintrags in ms (Verlauf: ts, performance/Verben: ISO-String)
+  function zeitVon(eintrag) {
+    if (!eintrag) return null;
+    if (typeof eintrag.ts === 'number') return eintrag.ts;
+    const t = Date.parse(eintrag.timestamp);
+    return isNaN(t) ? null : t;
+  }
+
+  function standAmStichtag(student, ende) {
+    const kandidaten = [];
+    (verlaufCache[student.userKey] || []).forEach(v => {
+      const t = zeitVon(v);
+      if (v && typeof v.key === 'string' && t !== null && t <= ende) kandidaten.push({ key: v.key, d: v, t: t });
+    });
+    for (const key in student.tests) {
+      const t = zeitVon(student.tests[key]);
+      if (t !== null && t <= ende) kandidaten.push({ key: key, d: student.tests[key], t: t });
+    }
+    kandidaten.sort((a, b) => a.t - b.t);
+
+    const tests = {};
+    kandidaten.forEach(k => {
+      const alt = tests[k.key];
+      if (!alt || (k.d.percent || 0) >= (alt.percent || 0)) {
+        tests[k.key] = { score: k.d.score, total: k.d.total, percent: k.d.percent, date: new Date(k.t).toLocaleDateString('de-DE') };
+      }
+    });
+    return tests;
+  }
+
+  // Was Diagramm und Liste zeigen: heutiger Stand oder Stand am Stichtag
+  function sicht(student) {
+    return student.stichtag || student;
+  }
+
+  function nurBisStichtag(eintrag, ende) {
+    if (!eintrag || ende === null) return eintrag;
+    const t = zeitVon(eintrag);
+    return (t !== null && t <= ende) ? eintrag : null;
+  }
+
+  async function stichtagGewechselt() {
+    const ende = stichtagEnde();
+    const lauf = ++stichtagLauf;
+    document.getElementById('chartStichtagReset').style.display = ende === null ? 'none' : 'inline-block';
+
+    if (ende === null) {
+      currentStudents.forEach(st => { delete st.stichtag; });
+      stichtagAnzeigen();
+      return;
+    }
+
+    const fehlend = currentStudents.filter(st => !(st.userKey in verlaufCache));
+    if (fehlend.length) {
+      document.getElementById('accuracyChartNote').textContent = 'Lade Verlauf…';
+      try {
+        await Promise.all(fehlend.map(st => db.ref('history/' + st.userKey).get().then(snap => {
+          verlaufCache[st.userKey] = Object.values(snap.val() || {});
+        })));
+      } catch (error) {
+        if (lauf !== stichtagLauf) return;
+        console.error('Verlauf konnte nicht geladen werden:', error);
+        document.getElementById('chartStichtag').value = '';
+        document.getElementById('chartStichtagReset').style.display = 'none';
+        currentStudents.forEach(st => { delete st.stichtag; });
+        stichtagAnzeigen();
+        document.getElementById('accuracyChartNote').textContent = 'Verlauf konnte nicht geladen werden (' + error.message + ') – es wird der heutige Stand gezeigt.';
+        return;
+      }
+    }
+    if (lauf !== stichtagLauf) return;
+
+    currentStudents.forEach(st => {
+      const tests = standAmStichtag(st, ende);
+      st.stichtag = { tests: tests, accuracy: accuracyAusEintraegen(Object.values(tests)), vocabCount: Object.keys(tests).length };
+    });
+    stichtagAnzeigen();
+  }
+
+  function stichtagZuruecksetzen() {
+    document.getElementById('chartStichtag').value = '';
+    stichtagGewechselt();
+  }
+
+  // Diagramm + Liste neu; aufgeklappte Schueler muessen neu geladen werden
+  function stichtagAnzeigen() {
+    for (const key in loadedStudents) delete loadedStudents[key];
+    renderAccuracyChart();
+    renderStudentList();
   }
 
   function chartModusGewechselt() {
@@ -1122,7 +1249,7 @@
     }
 
     const daten = schueler.map(st => {
-      if (!seitenModus) return { wert: st.accuracy, anzahl: st.vocabCount, seiten: 0 };
+      if (!seitenModus) return { wert: sicht(st).accuracy, anzahl: sicht(st).vocabCount, seiten: 0 };
       if (!bereichOk) return { wert: null, anzahl: 0, seiten: 0 };
       const aus = seitenAuswertung(st, von, bis);
       return { wert: aus.wert, anzahl: aus.geuebt, seiten: aus.seiten };
@@ -1137,7 +1264,9 @@
     const titel = !seitenModus
       ? '📊 Overall Accuracy'
       : (bereichOk ? '📊 Accuracy · ' + bereichText : '📊 Accuracy · Seitenbereich');
-    document.getElementById('accuracyChartTitle').textContent = titel + ' – Klasse ' + klasse;
+    const ende = stichtagEnde();
+    const standText = ende === null ? '' : ' · Stand ' + stichtagText();
+    document.getElementById('accuracyChartTitle').textContent = titel + ' – Klasse ' + klasse + standText;
 
     const slot = 38;                 // Platz pro Schueler
     const balken = 24;
@@ -1184,7 +1313,8 @@
         svg += '<text x="' + mitte + '" y="' + (y - 5) + '" text-anchor="middle" font-size="10" font-weight="bold" fill="var(--text-primary)">' + wert + '</text>';
       } else {
         // kein Ergebnis: gestrichelter Platzhalter, damit der Schueler trotzdem sichtbar bleibt
-        const hinweis = seitenModus ? 'kein gültiger Seitenbereich' : 'noch nichts geübt';
+        const hinweis = seitenModus ? 'kein gültiger Seitenbereich'
+          : (ende === null ? 'noch nichts geübt' : 'bis ' + stichtagText() + ' nichts geübt');
         svg += '<rect x="' + x + '" y="' + (basis - plotH) + '" width="' + balken + '" height="' + plotH + '" rx="4" fill="none" '
              + 'stroke="var(--border-color)" stroke-width="1" stroke-dasharray="3 3">'
              + '<title>' + xmlEscape(st.displayName) + ': ' + hinweis + '</title></rect>';
@@ -1216,6 +1346,13 @@
           + mitDaten.length + ' von ' + schueler.length + ' Schüler:innen mit Ergebnis · '
           + 'grün ab 80 %, gelb ab 50 %, rot darunter · gestrichelte Säule mit „–" = noch nichts geübt.';
       }
+      if (ende !== null) {
+        notiz.textContent += ' Stand am ' + stichtagText() + ' (Tagesende): pro Seite der beste Versuch bis dahin.';
+        if (document.getElementById('chartStichtag').value < VERLAUF_SEIT) {
+          notiz.textContent += ' Achtung: Einzelversuche werden erst seit ' + VERLAUF_SEIT.split('-').reverse().join('.')
+            + ' aufgezeichnet – davor fehlen Seiten, die später noch einmal geübt wurden.';
+        }
+      }
     }
     wrap.style.display = 'block';
   }
@@ -1223,14 +1360,14 @@
   function renderStudentList() {
     const sortBy = document.getElementById('studentSortSelect').value;
     const sorted = [...currentStudents].sort((a, b) => {
-      if (sortBy === 'vocab') return b.vocabCount - a.vocabCount;
+      if (sortBy === 'vocab') return sicht(b).vocabCount - sicht(a).vocabCount;
       return a.displayName.localeCompare(b.displayName);
     });
     const selectedClass = document.getElementById('adminClassSelect').value;
     let html = '<h3>Schüler in Klasse ' + selectedClass + ':</h3>';
     sorted.forEach((student, index) => {
       const studentId = 'student_' + index;
-      const vocabHint = sortBy === 'vocab' ? ` · ${student.vocabCount} Einheiten geübt` : '';
+      const vocabHint = sortBy === 'vocab' ? ` · ${sicht(student).vocabCount} Einheiten geübt` : '';
       html += `
         <div class="student-card" onclick="loadAndToggleStudentPerf('${student.userKey}', '${studentId}')">
           <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -1309,8 +1446,23 @@
         console.log('Page count:', pageCount);
         console.log('Interval count:', intervalCount);
         
-        const irregularSimple = userData.irregularVerbsSimple;
-        const irregularFull = userData.irregularVerbsFull;
+        // Stichtag gewaehlt: rekonstruierten Stand statt des heutigen zeigen
+        const stSchueler = currentStudents.find(s => s.userKey === userKey);
+        const stand = stSchueler && stSchueler.stichtag;
+        const ende = stand ? stichtagEnde() : null;
+        if (stand) {
+          for (const key in allPerformance) delete allPerformance[key];
+          pageCount = 0;
+          intervalCount = 0;
+          for (const key in stand.tests) {
+            allPerformance[key] = stand.tests[key];
+            if (key.startsWith('page_')) pageCount++;
+            else intervalCount++;
+          }
+        }
+
+        const irregularSimple = nurBisStichtag(userData.irregularVerbsSimple, ende);
+        const irregularFull = nurBisStichtag(userData.irregularVerbsFull, ende);
         
         let perfHtml = '';
         
@@ -1393,12 +1545,16 @@
         if (perfHtml === '') {
           perfHtml = '<div style="text-align: center; color: var(--text-secondary); padding: 20px;">Noch keine Tests absolviert</div>';
         }
+        if (stand) {
+          perfHtml = '<div style="grid-column: 1 / -1; font-size: 13px; color: var(--text-secondary);">📅 Stand am ' + stichtagText() + ' – pro Seite der beste Versuch bis dahin</div>' + perfHtml;
+        }
         
         perfDiv.innerHTML = perfHtml;
         
         const totalTests = pageCount + intervalCount;
         const irrVerbsText = (irregularSimple || irregularFull) ? ' • Irregular Verbs ✓' : '';
-        summary.textContent = totalTests + ' Seite' + (totalTests !== 1 ? 'n' : '') + ' getestet' + irrVerbsText;
+        summary.textContent = totalTests + ' Seite' + (totalTests !== 1 ? 'n' : '') + ' getestet' + irrVerbsText
+          + (stand ? ' (Stand ' + stichtagText() + ')' : '');
         
         loadedStudents[userKey] = true;
         
