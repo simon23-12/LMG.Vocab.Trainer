@@ -635,7 +635,7 @@
     <div id="quizScreen" class="screen">
       <div class="quiz-header">
         <div class="progress" id="progress">Frage 1 von 20</div>
-        <div class="timer" id="timer">15</div>
+        <div class="timer" id="timer">30</div>
       </div>
 
       <div class="question-card">
@@ -717,7 +717,7 @@
     let totalQuestions = 0;
     let results = [];
     let timerInterval = null;
-    let timeLeft = 15;
+    let timeLeft = 30;
 
     // Dark Mode
     const darkModeToggle = document.getElementById('darkModeToggle');
@@ -884,8 +884,8 @@
 
     // Timer Functions
     function startTimer() {
-      // Timer basierend auf Modus: Simple = 15 Sekunden, Full = 20 Sekunden
-      timeLeft = currentMode === 'simple' ? 15 : 20;
+      // Timer: 30 Sekunden in beiden Modi
+      timeLeft = 30;
       updateTimerDisplay();
       
       // Clear any existing interval first
