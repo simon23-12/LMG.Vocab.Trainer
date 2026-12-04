@@ -3,7 +3,7 @@
 // Version 1.0 - PWA Support
 
 // ⚠️ BEI JEDEM DEPLOY HOCHZÄHLEN (v3 → v4 → …). Löst den Auto-Reload bei allen Usern aus.
-const VERSION = 'v29';
+const VERSION = 'v30';
 const CACHE_NAME = 'lmg-vocab-' + VERSION;
 const RUNTIME_CACHE = 'lmg-vocab-runtime-' + VERSION;
 
@@ -137,6 +137,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // HTML-Seiten (Navigation): Network First, Cache nur als Offline-Fallback.
+  // So sieht jeder, der online ist, immer die aktuelle Seite – auch wenn die
+  // VERSION mal nicht hochgezaehlt wurde. Bei sehr langsamem Netz (>5 s) wird
+  // die gecachte Seite gezeigt, sofern vorhanden.
+  if (request.mode === 'navigate' && request.method === 'GET') {
+    event.respondWith(networkFirstPage(request));
+    return;
+  }
+
   // Alle anderen Requests: Cache First, dann Network
   event.respondWith(
     caches.match(request)
@@ -176,6 +185,42 @@ self.addEventListener('fetch', (event) => {
       })
   );
 });
+
+function cachedPage(request) {
+  return caches.match(request, { ignoreSearch: true })
+    .then(r => r || caches.match('/index.html'));
+}
+
+function networkFirstPage(request) {
+  const network = fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' })
+    .then(response => {
+      if (response && response.status === 200) {
+        // Gecachte Kopie aktuell halten (fuer Offline-Nutzung)
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(request.url.split('?')[0], copy));
+      }
+      // Navigationen duerfen keine "redirected"-Response bekommen → neu verpacken
+      if (response.redirected) {
+        return response.blob().then(body => new Response(body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers
+        }));
+      }
+      return response;
+    });
+
+  const timeout = new Promise(resolve => {
+    setTimeout(() => cachedPage(request).then(r => { if (r) resolve(r); }), 5000);
+  });
+
+  return Promise.race([
+    network.catch(() => cachedPage(request).then(r => r || new Response('Offline', {
+      status: 503, statusText: 'Service Unavailable'
+    }))),
+    timeout
+  ]);
+}
 
 // Message Event - Für manuelles Cache-Update
 self.addEventListener('message', (event) => {

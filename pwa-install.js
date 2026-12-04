@@ -9,52 +9,64 @@
 
   // Service Worker registrieren
   if ('serviceWorker' in navigator) {
+    // Auto-Update: still neu laden, sobald ein neuer SW die Kontrolle übernimmt.
+    // Wurde die Seite schon beim Laden von einem SW gesteuert, kann ein
+    // controllerchange nur ein ECHTES Update sein (beim Erst-Install ist der
+    // Controller vorher null → kein Reload). Der Listener haengt bewusst sofort
+    // hier und nicht erst nach register(), damit kein Wechsel verpasst wird.
+    // refreshing verhindert eine Reload-Schleife.
+    const hadController = !!navigator.serviceWorker.controller;
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || refreshing) return;
+      refreshing = true;
+      console.log('[PWA] Neue Version aktiv – lade automatisch neu');
+      window.location.reload();
+    });
+
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/service-worker.js')
         .then(registration => {
           console.log('[PWA] Service Worker registered:', registration.scope);
 
-          // Auto-Update: still neu laden, sobald ein neuer SW die Kontrolle übernimmt.
-          // updateArmed wird nur bei einem ECHTEN Update gesetzt (nie beim Erst-Install),
-          // refreshing verhindert eine Reload-Schleife.
-          let updateArmed = false;
-          let refreshing = false;
-          navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (!updateArmed || refreshing) return;
-            refreshing = true;
-            console.log('[PWA] Neue Version aktiv – lade automatisch neu');
-            window.location.reload();
-          });
-
-          // Bei jedem Start aktiv nach einer neuen Version fragen. Ohne das
-          // prueft ein installiertes PWA (v. a. auf dem iPhone) teils erst
-          // beim uebernaechsten Oeffnen – dann sieht der Schueler die alte Seite.
-          registration.update().catch(() => {});
-
-          // Falls schon ein neuer SW wartet (Update kam beim letzten Besuch,
-          // wurde aber nie aktiv): jetzt durchdruecken.
-          if (registration.waiting && navigator.serviceWorker.controller) {
-            updateArmed = true;
-            registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-          }
-
-          // Check for updates
-          registration.addEventListener('updatefound', () => {
-            const newWorker = registration.installing;
-            console.log('[PWA] New Service Worker found');
-
-            newWorker.addEventListener('statechange', () => {
-              // controller existiert nur, wenn bereits eine alte Version lief → echtes Update.
-              // Der SW ruft skipWaiting()+clients.claim() → controllerchange feuert → Auto-Reload.
-              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                console.log('[PWA] Update installiert – aktiviere Auto-Reload');
-                updateArmed = true;
-                // Sicherheitsnetz, falls der SW skipWaiting() nicht selbst schafft.
-                if (registration.waiting) {
-                  registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-                }
+          // Neuen SW (wartend oder gerade installierend) sofort aktivieren.
+          // Der SW ruft selbst skipWaiting(); das hier ist das Sicherheitsnetz.
+          const pushWaiting = () => {
+            if (registration.waiting && navigator.serviceWorker.controller) {
+              registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+            }
+          };
+          const watchWorker = (worker) => {
+            if (!worker) return;
+            worker.addEventListener('statechange', () => {
+              if (worker.state === 'installed') {
+                console.log('[PWA] Update installiert');
+                pushWaiting();
               }
             });
+          };
+
+          // Bei jedem Start aktiv nach einer neuen Version fragen.
+          registration.update().catch(() => {});
+
+          // Update lief evtl. schon vor diesem .then() an (register() prueft selbst)
+          // → updatefound waere verpasst. Daher auch installing/waiting direkt pruefen.
+          pushWaiting();
+          watchWorker(registration.installing);
+          registration.addEventListener('updatefound', () => {
+            console.log('[PWA] New Service Worker found');
+            watchWorker(registration.installing);
+          });
+
+          // Home-Bildschirm-Apps werden meist nur aus dem Hintergrund geholt,
+          // ohne neues load-Event. Daher bei jedem Zurueckkehren erneut pruefen
+          // (hoechstens einmal pro Minute).
+          let lastCheck = Date.now();
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'visible') return;
+            if (Date.now() - lastCheck < 60000) return;
+            lastCheck = Date.now();
+            registration.update().catch(() => {});
           });
         })
         .catch(err => {
