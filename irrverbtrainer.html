@@ -1174,8 +1174,14 @@
         
         console.log('Saving to path:', path);
         
-        await db.ref(path).set(resultData);
-        console.log('✓ Results saved to Firebase successfully');
+        // Nur den Bestwert behalten: ueberschreiben nur, wenn der neue Versuch besser ist
+        const tx = await db.ref(path).transaction(existing => {
+          if (existing && typeof existing.percent === 'number' && percent <= existing.percent) {
+            return; // abbrechen, alter Bestwert bleibt
+          }
+          return resultData;
+        });
+        console.log(tx.committed ? '✓ Neuer Bestwert gespeichert' : '✓ Kein neuer Bestwert, alter bleibt');
 
         // Anonyme Tagesstatistik fuer die Heatmap im Lehrer-Dashboard (nur eine Zahl)
         if (window.lmgTrackDaily) lmgTrackDaily(totalQuestions);
